@@ -1,0 +1,303 @@
+# MLOps Configuration File
+
+# Project Metadata
+project:
+  name: "mlops-churn-prediction"
+  version: "1.0.0"
+  description: "E-Commerce Customer Churn Prediction with MLOps Level 2"
+  team_size: 5-7
+
+# Data Configuration
+data:
+  raw_data_path: "data/raw"
+  processed_data_path: "data/processed"
+  features_path: "data/features"
+  
+  # Synthetic Data Generation
+  generation:
+    num_samples: 100000
+    train_split: 0.7
+    val_split: 0.15
+    test_split: 0.15
+    random_seed: 42
+  
+  # High-Cardinality Features
+  high_cardinality:
+    product_id_cardinality: 10000
+    user_id_cardinality: 50000
+    location_code_cardinality: 5000
+  
+  # Feature Engineering
+  feature_engineering:
+    embedding_dims:
+      product_id: 32
+      user_id: 64
+    hash_buckets:
+      location_code: 1000
+    feature_crosses:
+      - ["user_segment", "product_category"]
+      - ["age_bucket", "purchase_frequency"]
+
+# Model Configuration
+model:
+  type: "gradient_boosting"  # Options: gradient_boosting, neural_network, random_forest
+  
+  # Model Parameters
+  parameters:
+    n_estimators: 100
+    learning_rate: 0.1
+    max_depth: 5
+    min_samples_split: 10
+    random_state: 42
+  
+  # Neural Network (for embeddings)
+  neural_network:
+    hidden_layers: [128, 64, 32]
+    dropout_rate: 0.3
+    activation: "relu"
+    optimizer: "adam"
+    loss: "binary_crossentropy"
+    epochs: 50
+    batch_size: 256
+  
+  # Model Registry
+  registry:
+    model_name: "churn_prediction_model"
+    staging_threshold: 0.85  # Min accuracy for staging
+    production_threshold: 0.90  # Min accuracy for production
+
+# MLflow Configuration
+mlflow:
+  tracking_uri: "http://localhost:5000"
+  experiment_name: "churn_prediction_experiment"
+  artifact_location: "models/registry"
+  
+  # Metrics to Track
+  metrics:
+    - "accuracy"
+    - "precision"
+    - "recall"
+    - "f1_score"
+    - "roc_auc"
+    - "log_loss"
+  
+  # Parameters to Log
+  parameters:
+    - "model_type"
+    - "n_estimators"
+    - "learning_rate"
+    - "max_depth"
+    - "embedding_dims"
+    - "hash_buckets"
+
+# Prefect Configuration
+prefect:
+  server_url: "http://localhost:4200"
+  
+  # Flow Configuration
+  flows:
+    data_pipeline:
+      name: "data_processing_flow"
+      schedule: "0 2 * * *"  # Daily at 2 AM
+      retries: 3
+      retry_delay: 300  # 5 minutes
+    
+    training_pipeline:
+      name: "model_training_flow"
+      schedule: "0 3 * * 0"  # Weekly on Sunday at 3 AM
+      retries: 2
+      retry_delay: 600  # 10 minutes
+    
+    serving_pipeline:
+      name: "model_serving_flow"
+      retries: 5
+      retry_delay: 60  # 1 minute
+
+# Serving Configuration
+serving:
+  api:
+    host: "0.0.0.0"
+    port: 8000
+    workers: 4
+    reload: false
+    log_level: "info"
+  
+  # Model Loading
+  model_loading:
+    model_stage: "Production"  # Options: Staging, Production
+    cache_ttl: 3600  # 1 hour
+  
+  # Request Limits
+  limits:
+    max_batch_size: 1000
+    timeout: 30  # seconds
+    rate_limit: 1000  # requests per minute
+
+# Monitoring Configuration
+monitoring:
+  # Prometheus
+  prometheus:
+    port: 9090
+    scrape_interval: 15  # seconds
+  
+  # Metrics
+  metrics:
+    model_performance:
+      - "prediction_accuracy"
+      - "prediction_latency"
+      - "throughput"
+    
+    data_quality:
+      - "missing_values_ratio"
+      - "outlier_ratio"
+      - "distribution_shift"
+    
+    system:
+      - "cpu_usage"
+      - "memory_usage"
+      - "disk_usage"
+      - "api_response_time"
+  
+  # Alerting Thresholds
+  alerts:
+    accuracy_drop_threshold: 0.05  # 5% drop
+    latency_threshold: 1000  # milliseconds
+    error_rate_threshold: 0.05  # 5%
+    data_drift_threshold: 0.1  # 10% distribution change
+
+# Testing Configuration
+testing:
+  unit_tests:
+    coverage_threshold: 80  # percentage
+  
+  integration_tests:
+    api_timeout: 10  # seconds
+  
+  model_validation:
+    min_accuracy: 0.80
+    min_precision: 0.75
+    min_recall: 0.75
+    min_f1: 0.75
+
+# CI/CD Configuration
+ci_cd:
+  # GitHub Actions
+  github_actions:
+    python_version: "3.9"
+    node_version: "18"
+  
+  # Stages
+  stages:
+    commit:
+      - "lint"
+      - "type_check"
+      - "unit_tests"
+      - "coverage"
+    
+    acceptance:
+      - "integration_tests"
+      - "model_validation"
+      - "api_tests"
+      - "docker_build"
+    
+    deployment:
+      - "model_registration"
+      - "container_deployment"
+      - "smoke_tests"
+      - "monitoring_setup"
+  
+  # Docker
+  docker:
+    registry: "docker.io"
+    image_name: "mlops-churn-prediction"
+    tag: "latest"
+
+# Logging Configuration
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR, CRITICAL
+  format: "json"
+  
+  # Log Files
+  files:
+    data_pipeline: "logs/data_pipeline.log"
+    training_pipeline: "logs/training_pipeline.log"
+    serving: "logs/serving.log"
+    monitoring: "logs/monitoring.log"
+  
+  # Rotation
+  rotation:
+    max_bytes: 10485760  # 10 MB
+    backup_count: 5
+
+# Security Configuration
+security:
+  # API Authentication (optional)
+  api_key_enabled: false
+  
+  # Model Encryption (optional)
+  model_encryption_enabled: false
+  
+  # Data Privacy
+  pii_fields:
+    - "user_id"
+    - "email"
+    - "phone"
+
+# Cloud Configuration (Optional)
+cloud:
+  provider: "aws"  # Options: aws, gcp, azure
+  
+  # AWS
+  aws:
+    region: "us-east-1"
+    s3_bucket: "mlops-churn-prediction"
+    ecr_repository: "mlops-churn-prediction"
+  
+  # GCP
+  gcp:
+    project_id: "mlops-project"
+    region: "us-central1"
+    gcs_bucket: "mlops-churn-prediction"
+  
+  # Azure
+  azure:
+    subscription_id: "your-subscription-id"
+    resource_group: "mlops-rg"
+    storage_account: "mlopstorage"
+
+# Feature Store Configuration (Optional)
+feature_store:
+  enabled: false
+  backend: "local"  # Options: local, feast, tecton
+  
+  # Feast Configuration
+  feast:
+    registry_path: "data/features/registry.db"
+    online_store: "sqlite"
+    offline_store: "file"
+
+# Experiment Configuration
+experiments:
+  # Hyperparameter Tuning
+  hyperparameter_tuning:
+    enabled: true
+    method: "random_search"  # Options: grid_search, random_search, bayesian
+    n_trials: 50
+    cv_folds: 5
+  
+  # A/B Testing
+  ab_testing:
+    enabled: false
+    traffic_split: 0.5  # 50/50 split
+    duration_days: 7
+
+# Documentation
+documentation:
+  technical_docs_path: "docs/technical"
+  business_docs_path: "docs/business"
+  reports_path: "docs/reports"
+  
+  # Templates
+  templates:
+    individual_report: "docs/reports/individual_report_template.md"
+    business_presentation: "docs/business/presentation_template.pptx"

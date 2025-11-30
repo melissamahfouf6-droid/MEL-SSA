@@ -1,0 +1,43 @@
+# Prometheus Configuration for MLOps Monitoring
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: 'mlops-churn-prediction'
+
+# Alerting configuration
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+
+# Scrape configurations
+scrape_configs:
+  # Model API metrics
+  - job_name: 'model-api'
+    static_configs:
+      - targets: ['model-api:8000']
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+
+  # Prometheus self-monitoring
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # MLflow metrics (if exposed)
+  - job_name: 'mlflow'
+    static_configs:
+      - targets: ['mlflow:5000']
+    scrape_interval: 30s
+
+  # Prefect metrics (if exposed)
+  - job_name: 'prefect'
+    static_configs:
+      - targets: ['prefect-server:4200']
+    scrape_interval: 30s
+
+# Recording rules for aggregations
+rule_files:
+  - 'alerts.yml'

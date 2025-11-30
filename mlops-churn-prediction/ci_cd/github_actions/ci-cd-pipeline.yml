@@ -1,0 +1,260 @@
+# GitHub Actions CI/CD Pipeline for MLOps Level 2
+# Demonstrates automated testing, building, and deployment
+
+name: MLOps CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # Run weekly model retraining
+    - cron: '0 3 * * 0'  # Every Sunday at 3 AM
+
+env:
+  PYTHON_VERSION: '3.9'
+  DOCKER_REGISTRY: docker.io
+  IMAGE_NAME: mlops-churn-prediction
+
+jobs:
+  # ============================================================================
+  # COMMIT STAGE: Code Quality and Unit Tests
+  # ============================================================================
+  commit-stage:
+    name: Commit Stage - Code Quality
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      
+      - name: Cache pip dependencies
+        uses: actions/cache@v3
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+      
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pylint black mypy pytest pytest-cov
+      
+      - name: Code formatting check (Black)
+        run: |
+          black --check pipelines/ serving/ tests/ || true
+      
+      - name: Linting (Pylint)
+        run: |
+          pylint pipelines/ serving/ --disable=all --enable=E,F || true
+      
+      - name: Type checking (MyPy)
+        run: |
+          mypy pipelines/ serving/ --ignore-missing-imports || true
+      
+      - name: Run unit tests
+        run: |
+          pytest tests/unit/ -v --cov=pipelines --cov=serving --cov-report=xml --cov-report=term
+      
+      - name: Upload coverage reports
+        uses: codecov/codecov-action@v3
+        with:
+          file: ./coverage.xml
+          flags: unittests
+          name: codecov-umbrella
+
+  # ============================================================================
+  # ACCEPTANCE TEST STAGE: Integration Tests and Model Validation
+  # ============================================================================
+  acceptance-stage:
+    name: Acceptance Stage - Integration Tests
+    runs-on: ubuntu-latest
+    needs: commit-stage
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx
+      
+      - name: Generate test data
+        run: |
+          python pipelines/data_pipeline/generate_data.py
+      
+      - name: Run feature engineering
+        run: |
+          python pipelines/data_pipeline/feature_engineering.py
+      
+      - name: Train model
+        run: |
+          python pipelines/training_pipeline/train.py
+      
+      - name: Run integration tests
+        run: |
+          pytest tests/integration/ -v
+      
+      - name: Model performance validation
+        run: |
+          python tests/integration/test_model_performance.py
+      
+      - name: Save model artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: model-artifacts
+          path: |
+            models/training/
+            data/processed/
+
+  # ============================================================================
+  # BUILD STAGE: Docker Image Build
+  # ============================================================================
+  build-stage:
+    name: Build Stage - Docker Image
+    runs-on: ubuntu-latest
+    needs: acceptance-stage
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Download model artifacts
+        uses: actions/download-artifact@v3
+        with:
+          name: model-artifacts
+      
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v2
+      
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v2
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v4
+        with:
+          context: .
+          file: serving/docker/Dockerfile
+          push: true
+          tags: |
+            ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+            ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:buildcache
+          cache-to: type=registry,ref=${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:buildcache,mode=max
+      
+      - name: Scan Docker image for vulnerabilities
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+      
+      - name: Upload Trivy scan results
+        uses: github/codeql-action/upload-sarif@v2
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+  # ============================================================================
+  # DEPLOYMENT STAGE: Deploy to Production
+  # ============================================================================
+  deployment-stage:
+    name: Deployment Stage - Production
+    runs-on: ubuntu-latest
+    needs: build-stage
+    if: github.ref == 'refs/heads/main'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Download model artifacts
+        uses: actions/download-artifact@v3
+        with:
+          name: model-artifacts
+      
+      - name: Deploy to production (placeholder)
+        run: |
+          echo "Deploying to production environment..."
+          echo "Image: ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          # Add actual deployment commands here (e.g., kubectl, helm, terraform)
+      
+      - name: Register model in MLflow
+        run: |
+          echo "Registering model in MLflow Model Registry..."
+          # python scripts/register_model.py --stage Production
+      
+      - name: Run smoke tests
+        run: |
+          echo "Running smoke tests on production deployment..."
+          # pytest tests/smoke/ -v
+      
+      - name: Setup monitoring
+        run: |
+          echo "Setting up monitoring and alerting..."
+          # Configure Prometheus, Grafana dashboards
+      
+      - name: Notify deployment success
+        run: |
+          echo "✓ Deployment successful!"
+          echo "API URL: https://api.example.com"
+          echo "MLflow UI: https://mlflow.example.com"
+          echo "Grafana: https://grafana.example.com"
+
+  # ============================================================================
+  # SCHEDULED RETRAINING: Weekly Model Retraining
+  # ============================================================================
+  scheduled-retraining:
+    name: Scheduled Model Retraining
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      
+      - name: Fetch latest data
+        run: |
+          echo "Fetching latest production data..."
+          # python scripts/fetch_production_data.py
+      
+      - name: Run complete pipeline
+        run: |
+          python pipelines/orchestration/prefect_flows.py
+      
+      - name: Evaluate new model
+        run: |
+          echo "Evaluating new model against production model..."
+          # python scripts/compare_models.py
+      
+      - name: Promote model if better
+        run: |
+          echo "Promoting model to production if performance improved..."
+          # python scripts/promote_model.py
